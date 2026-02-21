@@ -1,0 +1,134 @@
+---
+title: "UOL ST2195 Coursework Part 1"
+author: "Elangovan Suvanesh"
+date: "2025-03-29"
+output: html_document
+---
+# Part 1a
+
+set.seed(42)  # Reproductibility Purposes
+# Parameters
+N <- 10000   
+s <- 1       
+x0 <- 0      
+
+# Target distribution - Laplace distribution (f(x) = 1/2 * exp(-|x|)) as given
+target_dist <- function(x) {
+  0.5 * exp(-abs(x))
+}
+
+# We now set the algorithm
+metropolis_hastings <- function(N, s, x0) {
+  samples <- numeric(N)
+  samples[1] <- x0
+  
+  for (i in 2:N) {
+    # To obtain the new value by computing using normal distribution with the previous value
+
+    x_proposed <- rnorm(1, mean = samples[i-1], sd = s)
+    
+    # We Compute the acceptance ratio
+    ratio <- target_dist(x_proposed) / target_dist(samples[i-1])
+    
+    # Conditions in order to Accept or reject
+    u <- runif(1)
+    if (u < ratio) {
+      samples[i] <- x_proposed
+    } else {
+      samples[i] <- samples[i-1]
+    }
+  }
+  
+  return(samples)
+}
+
+# We generate the samples
+samples <- metropolis_hastings(N, s, x0)
+
+# We work out the estimates
+mean_estimate <- mean(samples)
+std_estimate <- sd(samples)
+
+cat("Monte Carlo estimates:\n")
+cat("Mean:", mean_estimate, "\n")
+cat("Standard deviation:", std_estimate, "\n")
+
+# We now generate the histogram
+par(mfrow = c(1, 1))  # Single plot
+hist(samples, breaks = 50, freq = FALSE, col = "skyblue", border = "white",
+     main = "Random Walk Metropolis Algorithm Histogram And KDE With PDF",
+     xlab = "x", ylab = "Density", xlim = c(-8, 8))
+lines(density(samples), col = "darkblue", lwd = 2)
+curve(0.5*exp(-abs(x)), from = -8, to = 8, add = TRUE, col = "red", lwd = 2)
+legend("topright", legend = c("Histogram", "KDE", "True density"),
+       fill = c("skyblue", NA, NA), lty = c(NA, 1, 1),
+       col = c(NA, "darkblue", "red"), border = NA, lwd = 2)
+       
+# Part 1b       
+
+# We will key in the target distribution
+target_dist <- function(x) {
+  0.5 * exp(-abs(x))
+}
+
+# We work out the algorithm for a single chain
+metropolis_hastings_chain <- function(N, s, x0) {
+  samples <- numeric(N)
+  samples[1] <- x0
+  
+  for (i in 2:N) {
+    x_proposed <- rnorm(1, mean = samples[i-1], sd = s)
+    ratio <- target_dist(x_proposed) / target_dist(samples[i-1])
+    u <- runif(1)
+    samples[i] <- ifelse(u < ratio, x_proposed, samples[i-1])
+  }
+  
+  return(samples)
+}
+
+# We create the function to work out our R-hat values
+calculate_rhat <- function(chains) {
+  J <- length(chains)
+  N <- length(chains[[1]])
+  
+  # We work out the within-chain statistics
+  M_j <- sapply(chains, mean)
+  V_j <- sapply(chains, var)
+  
+  # We compute W (within-chain variance)
+  W <- mean(V_j)
+  
+  # We compute B (between-chain variance)
+  M <- mean(M_j)
+  B <- N * var(M_j)
+  
+  # We compute R-hat
+  var_plus <- (N - 1)/N * W + B/N
+  rhat <- sqrt(var_plus / W)
+  
+  return(rhat)
+}
+
+# We Set our variables
+N <- 2004
+J <- 4
+initial_values <- c(-3, -1, 1, 3)  
+s_values <- seq(0.001, 1, length.out = 50)  
+
+# We compute our R-hat in accordance with each sd
+rhat_values <- numeric(length(s_values))
+for (i in 1:length(s_values)) {
+  s <- s_values[i]
+  chains <- lapply(initial_values, function(x0) metropolis_hastings_chain(N, s, x0))
+  rhat_values[i] <- calculate_rhat(chains)
+}
+
+# We now generate our plots
+plot(s_values, rhat_values, type = "l", col = "blue", lwd = 2,
+     xlab = "Proposal Standard Deviation (s)", ylab = "R-hat",
+     main = "R-hat Values Against Proposal Standard Deviation")
+abline(h = 1.05, col = "red", lty = 2)
+legend("topright", legend = "Threshold (1.05)", col = "red", lty = 2)
+grid()
+
+

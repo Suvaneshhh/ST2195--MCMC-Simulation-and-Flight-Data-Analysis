@@ -1,0 +1,328 @@
+x---
+title: "UOL ST2195 Coursework Part 2"
+author: "Elangovan Suvanesh"
+date: "2025-03-30"
+output: html_document
+---
+# We will load all the packages needed for this question
+library(RSQLite)
+library(data.table)
+library(dplyr)
+library(ggplot2)
+library(readr)
+library(ggpubr)
+library(stats) 
+library(gridExtra)
+library(tidyverse)
+library(caret)
+library(nnet)
+library(ROSE)
+
+# We will specify the absolute path of our files obtained from harvard
+setwd("C:/Users/User/Downloads/CW ST2915/dataverse_files")
+getwd()
+
+# Create connection to the new database 
+conn <- dbConnect(RSQLite::SQLite(), "airline2_r.db")
+
+# We will load our data tables
+airports <- read.csv("airports.csv", header=TRUE)
+carriers <- read.csv("carriers.csv", header=TRUE)
+planes <- read.csv("plane-data.csv", header=TRUE)
+
+dbWriteTable(conn, "Airports", value=airports, overwrite = TRUE)
+dbWriteTable(conn, "Carriers", carriers, overwrite = TRUE)
+dbWriteTable(conn, "Planes", planes, overwrite = TRUE)
+
+# We will choose 5 years
+years <- c(1998, 1999, 2000, 2001, 2002)
+
+# We will store each year's data separately 
+datasets <- list()
+for (year in years) {
+  filename <- paste0(year, ".csv.bz2")
+  if (file.exists(filename)) {
+    datasets[[as.character(year)]] <- fread(filename)
+  } else {
+    print(paste("File missing for year:", year))
+  }
+}
+
+
+# Part 2a - Delay Analysis
+
+# Combine selected years into one dataframe
+Delays <- rbindlist(datasets, use.names = TRUE, fill = TRUE)
+
+# We will set our function to categorise the day in 4 blocks
+find_time <- function(CRSDepTime) {
+  if (CRSDepTime %in% 500:1159) {
+    return("Morning")
+  } else if (CRSDepTime %in% 1200:1659) {
+    return("Afternoon")
+  } else if (CRSDepTime %in% 1700:2059) {
+    return("Evening")
+  } else {
+    return("Night")
+  }
+}
+
+# We will use the function 'find_time' to generate the 'TimeofDay' variable
+Delays <- Delays %>%
+  mutate(TimeofDay = sapply(CRSDepTime, find_time))
+
+# We will create a function in order to find out which day it is from the week
+find_day <- function(DayOfWeek) {
+  Day <- c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+  return(Day[DayOfWeek])
+}
+
+# We will use the function 'find_day' to generate the 'Day' variable
+Delays <- Delays %>%
+  mutate(Day = sapply(DayOfWeek, find_day))
+
+# We will single out the ArrDelay values that are negative
+Delays <- Delays[Delays$ArrDelay > 0, ]
+
+# We will categorise by Day, Time of day, and Year and compute the summary statistics
+Delays <- Delays %>%
+  group_by(Year, Day, TimeofDay) %>%
+  summarise(
+    AvgDelay = mean(ArrDelay, na.rm = TRUE)  # Average delay
+  )
+
+# To make the variables on the x axes sorted
+timeofday_order <- c("Morning", "Afternoon", "Evening", "Night")
+Delays$TimeofDay <- factor(Delays$TimeofDay, levels = timeofday_order)
+day_order <- c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+Delays$Day <- factor(Delays$Day, levels = day_order)
+
+Delays_clean <- na.omit(Delays)
+
+# To plot the visual of average delay against time of day
+ggplot(Delays_clean, aes(x = TimeofDay, y = AvgDelay, fill = TimeofDay)) +
+  geom_bar(stat = "identity") +
+  scale_fill_brewer(palette = "Set3") + # Change color palette if needed
+  facet_wrap(~Year, scales = 'free') + # Facet by Year
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1)) +
+  xlab("Time of Day") +
+  ylab("Average Arrival Delay (in Minutes)") + 
+  ggtitle("Average Arrival Delay by Time of Day")
+
+# To plot the visual of average delay against day
+ggplot(Delays_clean, aes(x = Day, y = AvgDelay, fill = Day)) +
+  geom_bar(stat = "identity") +
+  scale_fill_
+
+library(ggplot2)  # Ensure ggplot2 is loaded
+
+# To ensure TimeofDay is a factor and not missing values
+Delays_clean <- Delays_clean %>%
+  mutate(TimeofDay = factor(TimeofDay, levels = c("Morning", "Afternoon", "Evening", "Night"))) %>%
+  na.omit()
+
+# Plot 
+ggplot(Delays_clean, aes(x = TimeofDay, y = AvgDelay, fill = TimeofDay)) +
+  geom_bar(stat = "identity") +
+  scale_fill_brewer(palette = "Set3") + 
+  facet_wrap(~Year, scales = 'free') +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1)) +
+  xlab("Time of Day") +
+  ylab("Average Arrival Delay (in Minutes)") + 
+  ggtitle("Average Arrival Delay by Time of Day")
+
+# To plot the visual for delay by day
+library(dplyr)
+library(ggplot2)
+library(data.table)
+
+# Create function to map numeric DayOfWeek to regular day names
+find_day <- function(DayOfWeek) {
+  days <- c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+  return(days[DayOfWeek])
+}
+
+# Loop 5 Years
+years <- c(1998, 1999, 2000, 2001, 2002)
+
+# To initialize an empty dataframe
+Delays <- data.frame()
+
+# To loop through selected years and process data
+for (year in years) {
+  if (exists("datasets") && !is.null(datasets[[as.character(year)]])) {
+    data <- datasets[[as.character(year)]]
+    
+    # Filter only required columns
+    data <- data %>%
+      select(Year, DayOfWeek, ArrDelay) %>%
+      filter(ArrDelay > 0)  # Remove negative delays
+
+    # Convert DayOfWeek to actual day names
+    data <- data %>%
+      mutate(Day = sapply(DayOfWeek, find_day))
+
+    # Aggregate average delay per day
+    data_summary <- data %>%
+      group_by(Year, Day) %>%
+      summarise(AvgDelay = mean(ArrDelay, na.rm = TRUE), .groups = "drop")
+
+    # Combine the yearly information 
+    Delays <- rbind(Delays, data_summary)
+  }
+}
+
+# Ensure correct order for days
+day_order <- c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+Delays$Day <- factor(Delays$Day, levels = day_order)
+
+# Omit values that are NA
+Delays_clean <- na.omit(Delays)
+
+# To plot the visuals
+ggplot(Delays_clean, aes(x = Day, y = AvgDelay, fill = Day)) +
+  geom_bar(stat = "identity") +
+  scale_fill_brewer(palette = "Set3") +  # Use a color palette
+  facet_wrap(~Year, scales = 'free') +  # Facet by Year
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+  xlab("Day of the Week") +
+  ylab("Average Arrival Delay (in Minutes)") + 
+  ggtitle("Average Arrival Delay by Day")
+  
+# Part 2b
+
+# Respecify the years for analysis 
+years <- seq(1998, 2002)
+
+# To begin a new list in order to keep the plots  
+plot_list_2b <- list()
+
+# Repeat process over each year
+for (year in years) {
+    filename <- paste0(year, ".csv.bz2")
+    ontime <- read_csv(filename, show_col_types = FALSE)
+        
+    # To single out certain columns and edit them for better visuals
+    ontime <- ontime %>%
+        select(TailNum, ArrDelay, Year) %>%
+        rename(tailnum = TailNum, ArrDelay = ArrDelay, flight_year = Year)
+        
+    # To combine the dataframes 
+    merged <- right_join(ontime, planes, by = 'tailnum')
+            
+    # To Omit rows that has missing values
+    merged <- na.omit(merged)
+        
+    # To single out certain columns and edit them for better visuals
+    merged <- merged %>%
+        select(issue_date, tailnum, ArrDelay, flight_year)
+            
+    
+    merged$issue_date <- as.Date(merged$issue_date, format = "%m/%d/%Y")
+        
+    # To compute the age of aircraft 
+    merged$plane_age <- merged$flight_year - as.numeric(format(merged$issue_date, "%Y"))
+      
+    # To single out the negative age of aircrafts 
+    merged <- merged[merged$plane_age >= 0, ]
+    # Filter out the negative ArrDelay values
+    merged <- merged[merged$ArrDelay >= 0, ]       
+    
+    # Categorise by 'plane_age' and to compute the average delay
+    grouped <- merged %>%
+        group_by(plane_age) %>%
+        summarise(average_delay = mean(ArrDelay))
+        
+    # To omit rows with missing values
+    grouped_clean <- na.omit(grouped)
+    
+    # To undergo linear regression and keep the plots in the list created earlier plot_list_2b
+    plot <- ggscatter(grouped_clean, x = "plane_age", y = "average_delay",
+          add = "reg.line", xlab = "Age of Aircraft", ylab = "Average Arrival Delay",
+          color = "orange",   # Makes scatter points orange
+          add.params = list(color = "blue", fill = "blue")) +  # Makes regression line blue
+        ggtitle(paste("Year:", year))  # Added year as the title
+    
+    plot_list_2b[[year]] <- plot
+    
+    # To check for correlation strength
+    corr_test <- cor.test(grouped_clean$average_delay, grouped_clean$plane_age,
+                                   method = "pearson")
+    r_value <- corr_test$estimate
+
+    # To Display correlation results with conclusions
+    if (0.87 < r_value & r_value <= 1) {
+        print(paste("A correlation coefficient of", round(r_value, 2), "shows a strong positive correlation between age of the aircraft and average arrival delays. Therefore, there are significantly more delays as the plane gets older in year", year))
+    } else if (0.5 < r_value & r_value <= 0.87) {
+        print(paste("A correlation coefficient of", round(r_value, 2), "shows a moderate positive correlation between age of the aircraft and average arrival delays. Therefore, there are more delays as the plane gets older in year", year))
+    } else if (0 < r_value & r_value <= 0.5) {
+        print(paste("A correlation coefficient of", round(r_value, 2), "shows a weak positive correlation between age of the aircraft and average arrival delays. Therefore, delays remain relatively consistent even as the plane gets older in year", year))
+    } else if (-0.5 < r_value & r_value <= 0) {
+        print(paste("A correlation coefficient of", round(r_value, 2), "shows a weak negative correlation between age of the aircraft and average arrival delays. Therefore, delays remain relatively consistent even as the plane gets older in year", year))
+    } else if (-0.87 < r_value & r_value <= -0.5) {
+        print(paste("A correlation coefficient of", round(r_value, 2), "shows a moderate negative correlation between age of the aircraft and average arrival delays. Therefore, there are less delays as the plane gets older in year", year))
+    } else if (-1 < r_value & r_value <= -0.87) {
+        print(paste("A correlation coefficient o f", round(r_value, 2), "shows a strong negative correlation between age of the aircraft and average arrival delays. Therefore, there are significantly less delays as the plane gets older in year", year))
+    }
+}
+
+# To Plot the scatter plots that were kept
+plot_list_2b <- plot_list_2b[!sapply(plot_list_2b, is.null)]
+grid.arrange(grobs = plot_list_2b)
+
+# Part 2c 
+
+# To load the required libraries
+library(tidyverse)
+library(ggplot2)
+library(broom)
+library(gridExtra)  # Required for arranging multiple plots
+
+# Respecify the years for analysis 
+years <- seq(1998, 2002)
+
+# To begin a new list in order to keep the plots  
+plot_list_2c <- list()
+
+# Repeat process over each year
+for (year in years) {
+    filename <- paste0(year, ".csv.bz2")
+    ontime <- read_csv(filename, show_col_types = FALSE)
+    
+    # Select appropriate features
+    ontime <- ontime %>%
+        select(Year, Month, DayofMonth, DayOfWeek, CRSDepTime, CRSArrTime, Distance, 
+               Origin, Dest, Diverted) %>%
+        rename(flight_year = Year, flight_month = Month, flight_day = DayofMonth, 
+               day_of_week = DayOfWeek, dep_time = CRSDepTime, arr_time = CRSArrTime, 
+               distance = Distance, origin = Origin, destination = Dest, diverted = Diverted)
+    
+    # Convert 'diverted' to a factor (binary logistic regression target)
+    ontime$diverted <- as.factor(ontime$diverted)
+    
+    # Fit logistic regression model
+    model <- glm(diverted ~ flight_month + flight_day + day_of_week + dep_time + arr_time + distance, 
+                 data = ontime, family = binomial)
+    
+    # Extract model coefficients
+    coeff_df <- tidy(model) %>%
+        filter(term != "(Intercept)") %>%  # Remove Intercept
+        mutate(year = year)
+    
+    # Create bar plot for coefficients
+    plot <- ggplot(coeff_df, aes(x = reorder(term, estimate), y = estimate, fill = "orange")) +
+        geom_bar(stat = "identity", color = "black", fill = "orange") +  # Orange-colored bars
+        coord_flip() +  # Flip for better readability
+        theme_minimal() +
+        labs(title = paste("Logistic Regression Model With Coefficients - Year", year),
+             x = "Model Coefficient Terms", y = "Estimate") +
+        theme(legend.position = "none")  # Remove legend for single-color bars
+    
+    plot_list_2c[[as.character(year)]] <- plot  # Store plot with string key
+}
+
+# Display all plots correctly
+do.call(grid.arrange, plot_list_2c)
+
+
+
